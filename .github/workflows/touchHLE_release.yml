@@ -1,3 +1,4 @@
+
 name: Build touchHLE
 
 on:
@@ -5,16 +6,17 @@ on:
     branches: [ "**" ]
   pull_request:
     branches: [ "**" ]
-  workflow_dispatch
+  workflow_dispatch:
 
 jobs:
   build-android:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout SegaHLE Code
         uses: actions/checkout@v4
         with:
-        fetch-depth: 0
+          fetch-depth: 0
           submodules: recursive
           persist-credentials: false
 
@@ -41,4 +43,3 @@ jobs:
         with:
           name: SegaHLE-Android-App
           path: target/aarch64-linux-android/release/
-Fix checkout
