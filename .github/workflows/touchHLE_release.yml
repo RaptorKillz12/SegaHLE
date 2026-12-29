@@ -1,11 +1,10 @@
-
 name: Build touchHLE
 
 on:
   push:
-    branches: [ "**" ]
+    branches: ["**"]
   pull_request:
-    branches: [ "**" ]
+    branches: ["**"]
   workflow_dispatch:
 
 env:
@@ -23,40 +22,110 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - name: Setup Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: ''
-
-      - name: Install Android NDK
+      - name: Install archive tools
         run: |
-          sdkmanager --install "ndk;25.2.9519653"
-          sdkmanager --licenses
+          sudo apt-get update
+          sudo apt-get install -y p7zip-full
 
-      - name: Setup Rust Compiler
-        uses: dtolnay/rust-toolchain@stable
+      - name: Restore Boost cache
+        id: cache-boost
+        uses: actions/cache@v4
         with:
-          targets: aarch64-linux-android, armv7-linux-androideabi
+          path: vendor/boost
+          key: boost-1.81.0
 
-      - name: Configure Android NDK
+      - name: Download Boost
+        if: steps.cache-boost.outputs.cache-hit != 'true'
         run: |
-          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/25.2.9519653" >> $GITHUB_ENV
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/25.2.9519653" >> $GITHUB_ENV
+          curl -fL --retry 3 -o boost_1_81_0.7z \
+            https://archives.boost.io/release/1.81.0/source/boost_1_81_0.7z
 
-      - name: Build Android App Binary
+      - name: Extract Boost
+        if: steps.cache-boost.outputs.cache-hit != 'true'
         run: |
-          echo "Compiling SegaHLE Core..."
-          cargo build --release --target aarch64-linux-android
+          7z -ovendor x boost_1_81_0.7z
+          mv vendor/boost_1_81_0 vendor/boost
 
-      - name: Upload SegaHLE Android Binary
+      - name: Install AArch64 Android Rust target
+        run: rustup target add aarch64-linux-android
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version 3.5.4 --locked
+
+      - name: Restore Gradle cache
+        id: cache-gradle
+        uses: actions/cache@v4
+        with:
+          path: gradle
+          key: gradle-8.11.1
+
+      - name: Download Gradle
+        if: steps.cache-gradle.outputs.cache-hit != 'true'
+        run: |
+          curl -fL --retry 3 -o gradle-8.11.1-bin.zip \
+            https://services.gradle.org/distributions/gradle-8.11.1-bin.zip
+
+      - name: Extract Gradle
+        if: steps.cache-gradle.outputs.cache-hit != 'true'
+        run: 7z -ogradle x gradle-8.11.1-bin.zip
+
+      - name: Restore Android NDK cache
+        id: cache-android-ndk
+        uses: actions/cache@v4
+        with:
+          path: android-ndk
+          key: android-ndk-r25c
+
+      - name: Download Android NDK
+        if: steps.cache-android-ndk.outputs.cache-hit != 'true'
+        run: |
+          curl -fL --retry 3 -o android-ndk-r25c-linux.zip \
+            https://dl.google.com/android/repository/android-ndk-r25c-linux.zip
+
+      - name: Extract Android NDK
+        if: steps.cache-android-ndk.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p android-ndk
+          7z -oandroid-ndk -snld x android-ndk-r25c-linux.zip
+
+      - name: Configure Android SDK and NDK
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          if [ -z "$SDK_ROOT" ]; then
+            echo "Android SDK root was not provided by the runner."
+            exit 1
+          fi
+
+          mkdir -p "$SDK_ROOT/ndk"
+          ln -sfn "$GITHUB_WORKSPACE/android-ndk/android-ndk-r25c" \
+            "$SDK_ROOT/ndk/25.2.9519653"
+
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$SDK_ROOT/ndk/25.2.9519653" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/25.2.9519653" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK=$SDK_ROOT/ndk/25.2.9519653" >> "$GITHUB_ENV"
+
+          echo "sdk.dir=$SDK_ROOT" > android/local.properties
+
+      - name: Verify Android toolchain
+        run: |
+          test -x gradle/gradle-8.11.1/bin/gradle
+          test -x "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          test -d vendor/boost
+          rustc --version
+          cargo ndk --version
+          cmake --version
+
+      - name: Build Android APK
+        run: |
+          cd android
+          ../gradle/gradle-8.11.1/bin/gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../SegaHLE-Android.apk
+
+      - name: Upload SegaHLE Android APK
         uses: actions/upload-artifact@v4
         with:
           name: SegaHLE-Android-App
-          path: target/aarch64-linux-android/release/
+          path: SegaHLE-Android.apk
           if-no-files-found: error
