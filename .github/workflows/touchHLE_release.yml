@@ -25,7 +25,7 @@ jobs:
       - name: Install archive tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y p7zip-full
+          sudo apt-get install -y p7zip-full unzip
 
       - name: Restore Boost cache
         id: cache-boost
@@ -86,7 +86,8 @@ jobs:
         if: steps.cache-android-ndk.outputs.cache-hit != 'true'
         run: |
           mkdir -p android-ndk
-          7z -oandroid-ndk -snld x android-ndk-r25c-linux.zip
+          unzip -q -o android-ndk-r25c-linux.zip -d android-ndk
+          test -x android-ndk/android-ndk-r25c/toolchains/llvm/prebuilt/linux-x86_64/bin/clang
 
       - name: Configure Android SDK and NDK
         shell: bash
