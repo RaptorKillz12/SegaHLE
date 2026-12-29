@@ -115,6 +115,12 @@ jobs:
 
           echo "sdk.dir=$SDK_ROOT" > android/local.properties
 
+      - name: Install compatible CMake
+        run: |
+          python3 -m pip install --user --upgrade "cmake==3.31.6"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/cmake" --version
+
       - name: Verify Android toolchain
         run: |
           test -x gradle/gradle-8.11.1/bin/gradle
