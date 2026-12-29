@@ -8,6 +8,9 @@ on:
     branches: [ "**" ]
   workflow_dispatch:
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   build-android:
     runs-on: ubuntu-latest
@@ -20,26 +23,40 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - name: Setup Android NDK
-        uses: android-actions/setup-android@v3
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
 
-      - name: Install NDK Component
-        run: sdkmanager "ndk;25.2.9519653"
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+
+      - name: Install Android NDK
+        run: |
+          sdkmanager --install "ndk;25.2.9519653"
+          sdkmanager --licenses
 
       - name: Setup Rust Compiler
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android, armv7-linux-androideabi
 
+      - name: Configure Android NDK
+        run: |
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/25.2.9519653" >> $GITHUB_ENV
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/25.2.9519653" >> $GITHUB_ENV
+
       - name: Build Android App Binary
-        env:
-          ANDROID_NDK_ROOT: ${{ env.ANDROID_HOME }}/ndk/25.2.9519653
         run: |
           echo "Compiling SegaHLE Core..."
           cargo build --release --target aarch64-linux-android
 
-      - name: Upload SegaHLE APK
+      - name: Upload SegaHLE Android Binary
         uses: actions/upload-artifact@v4
         with:
           name: SegaHLE-Android-App
           path: target/aarch64-linux-android/release/
+          if-no-files-found: error
